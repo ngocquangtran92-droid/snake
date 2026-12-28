@@ -86,7 +86,7 @@ body{padding:calc(6px + env(safe-area-inset-top,0px)) calc(8px + env(safe-area-i
     <canvas id="game"></canvas>
     <div class="overlay" id="overlay">
       <h1 id="title">Rắn Neon</h1>
-      <p id="desc">Lái bằng phím bên trái hoặc vuốt trên sân. Hai rắn có cùng tốc độ; rắn nào ăn mồi hoặc phần thưởng sẽ nhanh hơn một chút. Cứ 5 mồi hiện một phần thưởng: ⭐ +50 điểm, 🛡️ khiên, ❄️ chạy chậm, ✂️ ngắn bớt. Ăn liên tục trong 5 giây được combo. Đừng đâm vào đá và rắn cam. Ăn 🔫 để bắn nó, nhưng nó cũng bắn lại.</p>
+      <p id="desc">Lái bằng phím bên trái hoặc vuốt trên sân. Hai rắn có cùng tốc độ; rắn nào ăn mồi hoặc phần thưởng sẽ nhanh hơn một chút. Khi hai đầu va nhau, rắn dài hơn thắng; nếu bằng nhau thì cả hai thua. Cứ 5 mồi hiện một phần thưởng: ⭐ +50 điểm, 🛡️ khiên chặn đạn và va chạm, ❄️ chạy chậm, ✂️ ngắn bớt. Khiên và đạn đã nhặt giữ tối đa 8 giây. Ăn liên tục trong 5 giây được combo. Đừng đâm vào đá và thân rắn cam. Đạn trúng rắn làm mất một đốt; hết thân thì thua.</p>
       <div id="result" hidden><div id="badge">🏆 KỶ LỤC MỚI!</div><div id="rScore"></div><div id="rInfo"></div></div>
       <button id="startBtn">Bắt đầu chơi</button>
       <div class="opts"><button id="speedBtn"></button><button id="wallBtn"></button><button id="soundBtn"></button><button id="musicBtn"></button><button id="rivalBtn"></button></div>
@@ -103,7 +103,7 @@ const COLS=22, ROWS=15, S=28, M=14, W=COLS*S+2*M, H=ROWS*S+2*M, DIRS={left:[-1,0
 const BONUS={gold:['⭐','#fbbf24'],shield:['🛡️','#a78bfa'],slow:['❄️','#38bdf8'],cut:['✂️','#f472b6'],gun:['🔫','#f87171']};
 const SPEEDS=[['Chậm','🐢',190,'#34d399'],['Vừa','🐍',145,'#38bdf8'],['Nhanh','🚀',105,'#fb7185']];
 let snake=[{x:7,y:7},{x:6,y:7},{x:5,y:7}],dir=[1,0],queue=[],food={x:11,y:7},bonus=null,parts=[],pops=[];
-let ammo=0,shots=[],gunT=0,rival=true,foe=null,foeWait=0,foeAcc=0,foeFrac=0,rocks=[],rockT=0,stage=0,combo=0,comboT=0,pace=1,foePace=1,frac=0,tail=null,state='IDLE',score=0,eaten=0,grow=0,shield=0,safe=0,slow=0,played=0,miles=0,acc=0,last=0,startBest=0,best=0,speed=1,wall=true,sound=true,music=true,ac;
+let ammo=0,ammoT=0,shots=[],gunT=0,rival=true,foe=null,foeWait=0,foeAcc=0,foeFrac=0,rocks=[],rockT=0,stage=0,combo=0,comboT=0,pace=1,foePace=1,frac=0,tail=null,state='IDLE',score=0,eaten=0,grow=0,shield=0,shieldT=0,safe=0,slow=0,played=0,miles=0,acc=0,last=0,startBest=0,best=0,speed=1,wall=true,sound=true,music=true,ac;
 try{best=+localStorage.getItem('ran_best')||0}catch(_){}
 // Một nốt nhạc: tần số, độ dài, độ to, kiểu sóng, tần số trượt tới
 function tone(f,d,vol,type,to){
@@ -134,7 +134,7 @@ function free(){
   return list[Math.random()*list.length|0];
 }
 function start(){
-  ammo=0;shots=[];gunT=0;rocks=[];foe=null;foeWait=4000;stage=combo=comboT=0;pace=foePace=1;
+  ammo=ammoT=0;shots=[];gunT=0;rocks=[];foe=null;foeWait=4000;stage=combo=comboT=0;pace=foePace=1;shieldT=0;
   snake=[{x:7,y:7},{x:6,y:7},{x:5,y:7}];dir=[1,0];queue=[];bonus=null;food=null;food=free();parts=[];pops=[];
   score=eaten=grow=shield=safe=slow=played=miles=acc=0;frac=0;tail=null;startBest=best;state='PLAYING';$('overlay').hidden=true;beep(520);
 }
@@ -156,7 +156,7 @@ const say=(text,c,size=28,y=ROWS*S/3)=>pops.push({text,c,size,y,t:1.8});
 function add(points){
   score+=points;
   const m=Math.floor(score/500);
-  if(m>miles){miles=m;shield++;say('Chúc mừng!','#fbbf24',44);say(`${m*500} điểm • +1 khiên`,'#f8fafc',24,ROWS*S/3+44);tune([523,659,784,1047]);
+  if(m>miles){miles=m;shield++;shieldT=8000;say('Chúc mừng!','#fbbf24',44);say(`${m*500} điểm • +1 khiên`,'#f8fafc',24,ROWS*S/3+44);tune([523,659,784,1047]);
     for(let i=0;i<5;i++)burst(2+Math.random()*11|0,3+Math.random()*10|0,Object.values(BONUS)[i%4][1],24)}
   if(score>best){best=score;try{localStorage.setItem('ran_best',best)}catch(_){}}
 }
@@ -168,11 +168,17 @@ function step(){
   const hit=body.some(p=>p.x===x&&p.y===y);
   const wx=(x+COLS)%COLS, wy=(y+ROWS)%ROWS;
   const rock=rockT<=0&&rocks.some(p=>p.x===wx&&p.y===wy), rivalHit=foe&&foe.body.some(p=>p.x===wx&&p.y===wy);
-  if((out&&wall)||hit||rock||rivalHit){
+  const headOn=foe&&foe.body[0].x===wx&&foe.body[0].y===wy;
+  if(headOn){
+    if(snake.length>foe.body.length)killFoe(true);
+    else if(snake.length<foe.body.length)return end('Đối thủ thắng va chạm');
+    else return end('Hai rắn ngang sức');
+  }
+  if((out&&wall)||hit||rock||(rivalHit&&!headOn)){
     if(safe<=0){
       if(!shield)return end();
       if(rivalHit)killFoe(false);
-      shield--;safe=2000;say('Khiên đỡ!','#a78bfa');beep(300,.2);
+      shield--;if(!shield)shieldT=0;safe=2000;say('Khiên đỡ!','#a78bfa');beep(300,.2);
     }
   }
   x=(x+COLS)%COLS;y=(y+ROWS)%ROWS; // xuyên tường khi được phép
@@ -191,9 +197,9 @@ function step(){
   if(bonus&&x===bonus.x&&y===bonus.y){
     nudge('player');
     const {type}=bonus;burst(x,y,BONUS[type][1],30);tune([784,988,1319]);
-    if(type==='gun'){ammo+=3;say('+3 viên đạn',BONUS.gun[1])}
+    if(type==='gun'){ammo+=3;ammoT=8000;say('+3 viên đạn',BONUS.gun[1])}
     if(type==='gold'){add(50);say('+50 điểm',BONUS.gold[1])}
-    if(type==='shield'){shield++;say('+1 khiên',BONUS.shield[1])}
+    if(type==='shield'){shield++;shieldT=8000;say('+1 khiên',BONUS.shield[1])}
     if(type==='slow'){slow=8000;say('Chạy chậm 8 giây',BONUS.slow[1])}
     if(type==='cut'){snake.length=Math.max(3,snake.length-4);grow=0;tail=null;say('Ngắn bớt!',BONUS.cut[1])}
     bonus=null;
@@ -219,7 +225,7 @@ function spawnFoe(){
   const head=snake[0], x=head.x<COLS/2?COLS-2:1, d=head.y<ROWS/2?-1:1, y=d<0?ROWS-5:4;
   const body=[0,1,2,3].map(i=>({x,y:y-d*i}));
   if(body.some(c=>[...snake,...rocks].some(p=>p.x===c.x&&p.y===c.y))){foeWait=1000;return}
-  foe={body,dir:[0,d],grow:0,tail:null,ammo:0};foeAcc=foeFrac=0;say('Đối thủ xuất hiện!','#fb923c',24);beep(180,.4,'sawtooth',360);
+  foe={body,dir:[0,d],grow:0,tail:null,ammo:0,ammoT:0};foeAcc=foeFrac=0;say('Đối thủ xuất hiện!','#fb923c',24);beep(180,.4,'sawtooth',360);
 }
 function killFoe(reward){
   if(!foe)return;
@@ -248,20 +254,20 @@ function foeStep(){
     if(!food)end();
   }else if(bonus&&n.x===bonus.x&&n.y===bonus.y){
     nudge('foe');
-    if(bonus.type==='gun'){foe.ammo+=3;say('Đối thủ có súng!','#f87171',28);beep(220,.5,'square',440)}
+    if(bonus.type==='gun'){foe.ammo+=3;foe.ammoT=8000;say('Đối thủ có súng!','#f87171',28);beep(220,.5,'square',440)}
     else say('Mất phần thưởng!','#fb923c',22);
     bonus=null;
   }
   // Đối thủ có đạn: thấy bạn thẳng hàng trước mặt thì bắn (không phải lúc nào cũng nhanh tay)
   if(foe.ammo&&!shots.some(s=>!s.mine)&&Math.random()<.6){
     for(let x=n.x+d[0],y=n.y+d[1];x>=0&&y>=0&&x<COLS&&y<ROWS&&!rocks.some(p=>p.x===x&&p.y===y);x+=d[0],y+=d[1])
-      if(snake.some(p=>p.x===x&&p.y===y)){foe.ammo--;shoot(n,d,false);break}
+      if(snake.some(p=>p.x===x&&p.y===y)){foe.ammo--;if(!foe.ammo)foe.ammoT=0;shoot(n,d,false);break}
   }
 }
 function shoot(from,d,mine){shots.push({x:from.x,y:from.y,dx:d[0],dy:d[1],mine,t:0});beep(mine?900:600,.15,'sawtooth',100,.18)}
 function fire(){
   if(state!=='PLAYING'||!ammo||shots.some(s=>s.mine))return;
-  ammo--;shoot(snake[0],queue[0]||dir,true);
+  ammo--;if(!ammo)ammoT=0;shoot(snake[0],queue[0]||dir,true);
 }
 // Đạn bay 16 ô mỗi giây, dừng khi chạm đá, viền hoặc rắn đối phương
 function moveShots(dt){
@@ -272,13 +278,21 @@ function moveShots(dt){
       const at=p=>p.x===s.x&&p.y===s.y;
       if(s.x<0||s.y<0||s.x>=COLS||s.y>=ROWS||(rockT<=0&&rocks.some(at))){s.done=true;burst(s.x,s.y,'#94a3b8',6)}
       else if(s.mine&&foe&&foe.body.some(at)){
-        s.done=true;killFoe(false);add(100);
-        say('Chúc mừng!','#fbbf24',46);say('Bạn bắn hạ đối thủ +100','#f8fafc',24,ROWS*S/3+44);tune([523,659,784,1047,1319]);
+        s.done=true;
+        const lost=foe.body.pop();foe.grow=Math.max(0,foe.grow-1);foe.tail=null;burst(lost.x,lost.y,'#fb923c',10);
+        if(!foe.body.length){
+          killFoe(false);add(100);
+          say('Chúc mừng!','#fbbf24',46);say('Bạn hạ đối thủ +100','#f8fafc',24,ROWS*S/3+44);tune([523,659,784,1047,1319]);
+        }else say(`Đối thủ còn ${foe.body.length} đốt`,'#fb923c',22);
       }else if(!s.mine&&snake.some(at)){
         s.done=true;
         if(safe>0)continue;
-        if(shield){shield--;safe=2000;say('Khiên đỡ đạn!','#a78bfa');beep(300,.2)}
-        else{burst(s.x,s.y,'#f87171',30);end('Bạn bị bắn hạ')}
+        if(shield){shield--;if(!shield)shieldT=0;safe=2000;say('Khiên chặn đạn!','#a78bfa');beep(300,.2)}
+        else{
+          const lost=snake.pop();grow=Math.max(0,grow-1);tail=null;burst(lost.x,lost.y,'#f87171',10);
+          if(!snake.length)end('Bạn hết thân! Rắn cam thắng');
+          else say(`Bạn còn ${snake.length} đốt`,'#f87171',22);
+        }
       }
     }
   }
@@ -290,9 +304,10 @@ function drawSnake(now,body=snake,end=tail,progress=frac,heading=dir,mine=true){
   const t=Math.min(1,progress), mid=p=>({x:(p.x+.5)*S,y:(p.y+.5)*S});
   const near=(a,b)=>Math.abs(a.x-b.x)<S*1.5&&Math.abs(a.y-b.y)<S*1.5; // false khi xuyên tường
   const lerp=(a,b)=>near(a,b)?{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}:b;
-  const pts=body.map(mid);
-  if(state!=='IDLE'){pts[0]=lerp(pts[1],pts[0]);if(end)pts.push(lerp(mid(end),pts[pts.length-1]))}
-  const n=pts.length, wide=i=>S*(.86-.5*Math.pow(i/(n-1),1.6)), hurt=mine&&safe>0&&Math.floor(now/120)%2;
+  const pts=body.map(mid);if(!pts.length)return;
+  if(state!=='IDLE'){if(pts.length>1)pts[0]=lerp(pts[1],pts[0]);if(end)pts.push(lerp(mid(end),pts[pts.length-1]))}
+  const n=pts.length;
+  const wide=i=>S*(.86-.5*Math.pow(i/(n-1),1.6)), hurt=mine&&safe>0&&Math.floor(now/120)%2;
   const hue=i=>!mine?18+Math.min(i*3,30):hurt?265:145+Math.min(i*3,45);
   const pass=(extra,color,shift=0,scale=1)=>{
     for(let i=n-1;i>0;i--){
@@ -349,7 +364,6 @@ function draw(now){
   }
   if(foe&&foe.ammo)emoji('🔫',{x:foe.body[0].x,y:foe.body[0].y-.8},S*.7);
   const fb=$('fire');fb.dataset.n=ammo;fb.classList.toggle('ready',ammo>0);
-  if(comboT>0&&combo){g.fillStyle='#fbbf24';g.fillRect(0,0,COLS*S*comboT/5000,4)}
   if(food)emoji('🍎',food,S*.75);
   if(bonus){
     g.beginPath();g.arc((bonus.x+.5)*S,(bonus.y+.5)*S,S*.62,-1.57,-1.57+6.283*bonus.life/8000);g.strokeStyle=BONUS[bonus.type][1];g.lineWidth=3;g.stroke();
@@ -364,6 +378,9 @@ function loop(now){
   const dt=Math.min(50,now-last||0);last=now;
   if(state==='PLAYING'){
     played+=dt;playMusic(dt);safe-=dt;slow-=dt;acc+=dt;
+    if(shieldT>0&&(shieldT-=dt)<=0){shield=0;shieldT=0}
+    if(ammoT>0&&(ammoT-=dt)<=0){ammo=0;ammoT=0}
+    if(foe&&foe.ammoT>0&&(foe.ammoT-=dt)<=0){foe.ammo=0;foe.ammoT=0}
     if(bonus&&(bonus.life-=dt)<=0)bonus=null;
     const baseWait=Math.max(70,SPEEDS[speed][2]-Math.floor(eaten/5)*5)*(slow>0?1.6:1);
     const wait=baseWait*pace;
